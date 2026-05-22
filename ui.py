@@ -1,6 +1,8 @@
 # ui.py
 import math
+import os
 import random
+import sys
 
 import pygame
 from constants import (
@@ -13,6 +15,18 @@ from constants import (
     PLUGIN_MANAGER,
     PLUGIN_UPGRADE,
 )
+
+
+def resource_path(relative_path):
+    """获取资源的绝对路径"""
+    try:
+        # 打包后的exe会有一个 _MEIPASS 属性
+        base_path = sys._MEIPASS
+    except AttributeError:
+        # 开发环境使用当前目录
+        base_path = os.path.abspath(".")
+
+    return os.path.join(base_path, relative_path)
 
 
 class UI:
@@ -43,7 +57,7 @@ class UI:
         # 字体缓存
         self.fonts = {}
         for name, size in FONT_SIZES.items():
-            self.fonts[name] = pygame.font.Font("./font.ttf", size)
+            self.fonts[name] = pygame.font.Font(resource_path("font.ttf"), size)
 
         # 按钮区域
         self.buttons = []
