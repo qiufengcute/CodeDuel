@@ -1,6 +1,7 @@
 # battle.py
 import random
 import re
+
 from constants import INITIAL_PLAYER_HP
 
 
@@ -98,7 +99,7 @@ class BattleSystem:
                     }
                 else:
                     enemy = {
-                        "name": "虚空法师",
+                        "name": "虚空法师" if random.random() > 0.5 else "虚空护盾使",
                         "hp": 80,
                         "max_hp": 80,
                         "shield": 5,
@@ -129,7 +130,7 @@ class BattleSystem:
         total_damage = 0
         for enemy in self.state.enemies:
             # BOSS每回合恢复5点护盾
-            if enemy.get("is_boss", False):
+            if enemy.get("is_boss", False) or enemy["name"] == "虚空护盾使":
                 enemy["shield"] = min(20, enemy.get("shield", 0) + 5)
 
             # 中毒效果（BOSS免疫）
@@ -400,7 +401,7 @@ class BattleSystem:
         return True
 
     def do_damage(self, idx, val, is_all=False):
-        """单体攻击（伤害溢出回退机制）"""
+        """单体攻击"""
         if idx >= len(self.state.enemies):
             self.add_log(f"敌人索引 {idx} 不存在")
             return
@@ -424,41 +425,44 @@ class BattleSystem:
         # 攻击倍率
         dmg = int(dmg * self.state.get_atk_multiplier())
 
-        original_dmg = dmg
         shield_broken = False
 
-        # ========== 伤害溢出回退机制 ==========
         if not is_true:
             if enemy.get("shield", 0) > 0:
-                # 有护盾：伤害只能打护盾，不能同时打血量
+                # 有护盾：伤害打护盾，溢出部分打血量
+                shield_low = min(enemy["shield"], dmg)
                 if dmg >= enemy["shield"]:
-                    # 伤害刚好破盾或溢出，但溢出的部分不扣血
+                    # 伤害刚好破盾或溢出
                     shield_broken = True
-                    dmg = enemy["shield"]  # 实际消耗 = 护盾值
+                    dmg -= enemy["shield"]
                     enemy["shield"] = 0
+                    enemy["hp"] -= dmg
                 else:
                     enemy["shield"] -= dmg
-                # 注意：这里不扣血，只破盾
                 self.add_log(
-                    f"🛡️ 护盾减少 {dmg}"
-                    + ("，护盾被击破！溢出伤害被吸收" if shield_broken else "")
+                    f"护盾减少 {shield_low}"
+                    + ("，护盾被击破！" if shield_broken else "")
                 )
             else:
-                # 无护盾：正常扣血，但不能超过敌人当前血量
+                # 无护盾：正常扣血
                 dmg = min(dmg, enemy["hp"])
                 enemy["hp"] -= dmg
+
+            if enemy["name"] == "虚空护盾使" and enemy["hp"] < 0:
+                self.add_log("虚空护盾使执行了伤害溢出回退！")
+                enemy["hp"] = min(-enemy["hp"], enemy["max_hp"])
         else:
             # 真伤：无视护盾和溢出回退，直接扣血
-            dmg = min(dmg, enemy["hp"])  # 但不能超过敌人血量
+            dmg = min(dmg, enemy["hp"])
             enemy["hp"] -= dmg
-            self.add_log(f"✨ 真伤无视护盾！")
+            self.add_log(f"真伤无视护盾！")
 
         crit_text = "暴击! " if is_crit else ""
         true_text = "真伤! " if is_true else ""
-        self.add_log(f"⚔️ 对 {enemy['name']} 造成 {dmg} 伤害 {crit_text}{true_text}")
+        self.add_log(f"对 {enemy['name']} 造成 {dmg} 伤害 {crit_text}{true_text}")
 
     def do_damage_all(self, val):
-        """群体攻击（伤害溢出回退机制）"""
+        """群体攻击"""
         if "damage_all" not in self.state.installed_plugins:
             return
         cap = self.plugin_upgrade.get_value("damage_all", "cap")
@@ -469,22 +473,34 @@ class BattleSystem:
             dmg = int(base_dmg * decay / 100)
             dmg = int(dmg * self.state.get_atk_multiplier())
 
-            # 群体攻击默认无真伤，执行溢出回退
+            # 群体攻击默认无真伤
+            shield_broken = False
+
             if enemy.get("shield", 0) > 0:
+                shield_low = min(enemy["shield"], dmg)
                 if dmg >= enemy["shield"]:
-                    dmg = enemy["shield"]
+                    shield_broken = True
+                    dmg -= enemy["shield"]
                     enemy["shield"] = 0
+                    enemy["hp"] -= dmg
                 else:
                     enemy["shield"] -= dmg
-                # 不扣血
+                self.add_log(
+                    f"护盾减少 {shield_low}"
+                    + ("，护盾被击破！" if shield_broken else "")
+                )
             else:
                 dmg = min(dmg, enemy["hp"])
                 enemy["hp"] -= dmg
 
-            self.add_log(f"🌊 对 {enemy['name']} 造成 {dmg} 伤害")
+            if enemy["name"] == "虚空护盾使" and enemy["hp"] < 0:
+                self.add_log("虚空护盾使执行了伤害溢出回退！")
+                enemy["hp"] = min(-enemy["hp"], enemy["max_hp"])
+
+            self.add_log(f"对 {enemy['name']} 造成 {dmg} 伤害")
 
             if enemy["hp"] <= 0:
-                self.add_log(f"💀 {enemy['name']} 已死亡")
+                self.add_log(f"{enemy['name']} 已死亡")
 
     def do_execute(self, idx, threshold):
         """斩杀"""
